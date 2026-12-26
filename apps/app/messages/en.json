@@ -35,6 +35,25 @@
       "review": "Review",
       "configure": "Configure"
     },
+    "recentPolls": {
+      "title": "Recent polls",
+      "description": "Review responses, choose a final time, or reopen a poll link.",
+      "create": "Create poll",
+      "emptyTitle": "No polls yet",
+      "emptyDescription": "Create a group poll to start collecting availability.",
+      "updated": "Updated {date}",
+      "confirmedFor": "Confirmed for {time}",
+      "responses": "{responded}/{total} responded",
+      "candidates": "{count} candidate times",
+      "manage": "Manage poll",
+      "status": {
+        "DRAFT": "Draft",
+        "OPEN": "Open",
+        "FINALIZED": "Finalized",
+        "EXPIRED": "Expired",
+        "CANCELLED": "Cancelled"
+      }
+    },
     "actions": {
       "directScheduling": "Manage direct scheduling",
       "createPoll": "Create a group poll"
@@ -73,12 +92,16 @@
     "titlePlaceholder": "e.g., Sprint Planning or Product Design Review",
     "descLabel": "Description (Optional)",
     "descPlaceholder": "Add meeting context...",
-    "dateLabel": "Meeting Date *",
-    "slotsLabel": "Select Available Time Slots (1-hour slots) *",
-    "slotsHint": "Use a quick time or add an exact time. Select at least one.",
+    "dateLabel": "Candidate date *",
+    "timeZoneHint": "Times use your organizer timezone: {timeZone}",
+    "durationLabel": "Meeting duration (minutes) *",
+    "deadlineLabel": "Response deadline (optional)",
+    "deadlineHint": "Voting closes at this local time in {timeZone}. It must be before the earliest candidate.",
+    "slotsLabel": "Add candidate times *",
+    "slotsHint": "Choose a date, then use a quick time or add an exact time. Change the date to add more days.",
     "customTimeLabel": "Specific time",
     "addTime": "Add time",
-    "selectedTimesLabel": "Selected times",
+    "selectedTimesLabel": "Selected candidate dates and times",
     "removeTime": "Remove {time}",
     "howItWorks": {
       "title": "How your poll works",
@@ -117,6 +140,10 @@
     "slotAvailability": "Your Availability per Slot",
     "nameRequiredError": "Please enter your name to submit votes.",
     "invalidSubmissionError": "Check your details and availability choices, then try again.",
+    "pollNotOpenError": "This poll is no longer accepting responses.",
+    "confirmedLabel": "Meeting confirmed",
+    "confirmedDescription": "The organizer finalized this time. Display timezone: {timeZone}.",
+    "deadline": "Responses close {time} ({timeZone}).",
     "submitError": "Failed to submit votes. Please try again.",
     "successMessage": "Your availability was saved successfully.",
     "submitting": "Submitting Votes...",
@@ -125,6 +152,39 @@
       "yes": "Yes",
       "ifNeeded": "If Needed",
       "no": "No"
+    }
+  },
+  "PollFinalization": {
+    "title": "Finalize this poll",
+    "description": "Choose the winning time. This creates the confirmed meeting and closes voting.",
+    "candidateLegend": "Choose the final meeting time",
+    "finalize": "Confirm meeting time",
+    "finalizing": "Confirming meeting...",
+    "cancel": "Cancel poll",
+    "cancelling": "Cancelling poll...",
+    "cancelConfirmation": "Cancel this poll? Participants will no longer be able to respond.",
+    "cancelError": "The poll could not be cancelled. Please try again.",
+    "forbiddenError": "Only the poll organizer can finalize this poll.",
+    "candidateError": "That candidate does not belong to this poll.",
+    "closedError": "This poll has already been closed or finalized.",
+    "genericError": "The meeting could not be confirmed. Please try again."
+  },
+  "PollParticipants": {
+    "title": "Participant responses",
+    "description": "Review each response and mark whether that person is required or optional before finalizing.",
+    "closedDescription": "Review the responses and attendance roles recorded when this poll closed.",
+    "empty": "No participant has responded yet.",
+    "roleLabel": "Attendance",
+    "roleFor": "Attendance requirement for {name}",
+    "required": "Required",
+    "optional": "Optional",
+    "forbiddenError": "Only the poll organizer can change participant roles.",
+    "closedError": "Participant roles cannot be changed after the poll closes.",
+    "genericError": "The participant role could not be updated. Please try again.",
+    "status": {
+      "YES": "Yes",
+      "IF_NEEDED": "If needed",
+      "NO": "No"
     }
   },
   "EventTypes": {

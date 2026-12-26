@@ -29,6 +29,13 @@ model User {
   polls     Poll[]
   responses Availability[]
 
+  personalWorkspace    Workspace?            @relation("PersonalWorkspaceOwner")
+  workspaceMemberships WorkspaceMembership[]
+  pollParticipants     PollParticipant[]
+  meetingParticipants  MeetingParticipant[]
+  meetingEvents        MeetingEvent[]        @relation("MeetingEventActor")
+  pollFinalizations    PollFinalization[]    @relation("PollFinalizedBy")
+
   eventTypes         EventType[]
   weeklyAvailability UserAvailability[]
   bookings           Booking[]          @relation("HostBookings")
@@ -95,6 +102,89 @@ enum AvailabilityStatus {
   YES
   IF_NEEDED
   NO
+}
+
+enum WorkspaceType {
+  PERSONAL
+  TEAM
+}
+
+enum WorkspaceRole {
+  OWNER
+  ADMIN
+  MEMBER
+}
+
+enum PollStatus {
+  DRAFT
+  OPEN
+  FINALIZED
+  EXPIRED
+  CANCELLED
+}
+
+enum PollAccess {
+  OPEN_LINK
+  INVITATION_ONLY
+}
+
+enum PollParticipantRole {
+  REQUIRED
+  OPTIONAL
+}
+
+enum PollResponseStatus {
+  PENDING
+  RESPONDED
+}
+
+enum MeetingOrigin {
+  POLL
+  DIRECT_BOOKING
+}
+
+enum MeetingStatus {
+  CONFIRMED
+  CANCELLED
+}
+
+enum MeetingParticipantRole {
+  HOST
+  REQUIRED
+  OPTIONAL
+}
+
+enum MeetingEventType {
+  SCHEDULED
+  CANCELLED
+  RESCHEDULED
+}
+
+model Workspace {
+  id                  String        @id @default(cuid())
+  name                String
+  type                WorkspaceType @default(PERSONAL)
+  personalOwnerUserId String?       @unique
+  createdAt           DateTime      @default(now())
+  updatedAt           DateTime      @updatedAt
+
+  personalOwner User?                 @relation("PersonalWorkspaceOwner", fields: [personalOwnerUserId], references: [id], onDelete: Cascade)
+  memberships   WorkspaceMembership[]
+  polls         Poll[]
+  meetings      Meeting[]
+}
+
+model WorkspaceMembership {
+  workspaceId String
+  userId      String
+  role        WorkspaceRole @default(MEMBER)
+  createdAt   DateTime      @default(now())
+
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([workspaceId, userId])
+  @@index([userId])
 }
 
 model EventType {
@@ -186,17 +276,160 @@ model Booking {
 // =============================================================
 
 model Poll {
-  id          String   @id @default(cuid())
-  title       String
-  description String?
-  slug        String   @unique
-  hostId      String
-  createdAt   DateTime @default(now())
-  updatedAt   DateTime @updatedAt
+  id                String     @id @default(cuid())
+  title             String
+  description       String?
+  slug              String     @unique
+  hostId            String
+  workspaceId       String?
+  status            PollStatus @default(OPEN)
+  access            PollAccess @default(OPEN_LINK)
+  durationMinutes   Int        @default(60)
+  organizerTimeZone String     @default("UTC")
+  deadlineAt        DateTime?
+  version           Int        @default(1)
+  createdAt         DateTime   @default(now())
+  updatedAt         DateTime   @updatedAt
 
-  host      User           @relation(fields: [hostId], references: [id], onDelete: Cascade)
-  slots     TimeSlot[]
-  responses Availability[]
+  host         User              @relation(fields: [hostId], references: [id], onDelete: Cascade)
+  workspace    Workspace?        @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  slots        TimeSlot[]
+  responses    Availability[]
+  candidates   PollCandidate[]
+  participants PollParticipant[]
+  finalization PollFinalization?
+
+  @@index([workspaceId, status])
+  @@index([hostId, status])
+}
+
+model PollCandidate {
+  id        String   @id @default(cuid())
+  pollId    String
+  startAt   DateTime
+  endAt     DateTime
+  createdAt DateTime @default(now())
+
+  poll          Poll               @relation(fields: [pollId], references: [id], onDelete: Cascade)
+  preferences   PollPreference[]
+  finalizations PollFinalization[]
+
+  @@unique([pollId, startAt, endAt])
+  @@unique([id, pollId])
+  @@index([pollId, startAt])
+}
+
+model PollParticipant {
+  id             String              @id @default(cuid())
+  pollId         String
+  userId         String?
+  displayName    String
+  email          String?
+  role           PollParticipantRole @default(REQUIRED)
+  responseStatus PollResponseStatus  @default(PENDING)
+  respondedAt    DateTime?
+  editTokenHash  String?             @unique
+  createdAt      DateTime            @default(now())
+  updatedAt      DateTime            @updatedAt
+
+  poll                Poll                 @relation(fields: [pollId], references: [id], onDelete: Cascade)
+  user                User?                @relation(fields: [userId], references: [id], onDelete: SetNull)
+  preferences         PollPreference[]
+  meetingParticipants MeetingParticipant[]
+
+  @@unique([id, pollId])
+  @@unique([pollId, userId])
+  @@index([pollId, responseStatus])
+  @@index([userId])
+}
+
+model PollPreference {
+  id            String             @id @default(cuid())
+  pollId        String
+  participantId String
+  candidateId   String
+  status        AvailabilityStatus @default(YES)
+  createdAt     DateTime           @default(now())
+  updatedAt     DateTime           @updatedAt
+
+  participant PollParticipant @relation(fields: [participantId, pollId], references: [id, pollId], onDelete: Cascade)
+  candidate   PollCandidate   @relation(fields: [candidateId, pollId], references: [id, pollId], onDelete: Cascade)
+
+  @@unique([participantId, candidateId])
+  @@index([pollId, candidateId])
+}
+
+model Meeting {
+  id                  String        @id @default(cuid())
+  workspaceId         String
+  origin              MeetingOrigin
+  status              MeetingStatus @default(CONFIRMED)
+  titleSnapshot       String
+  descriptionSnapshot String?
+  startAt             DateTime
+  endAt               DateTime
+  displayTimeZone     String
+  locationType        String?
+  locationValue       String?
+  version             Int           @default(1)
+  createdAt           DateTime      @default(now())
+  updatedAt           DateTime      @updatedAt
+
+  workspace    Workspace            @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  participants MeetingParticipant[]
+  events       MeetingEvent[]
+  finalization PollFinalization?
+
+  @@index([workspaceId, startAt])
+  @@index([status, startAt])
+}
+
+model MeetingParticipant {
+  id                  String                 @id @default(cuid())
+  meetingId           String
+  pollParticipantId   String?
+  userId              String?
+  role                MeetingParticipantRole
+  displayNameSnapshot String
+  emailSnapshot       String?
+
+  meeting         Meeting          @relation(fields: [meetingId], references: [id], onDelete: Cascade)
+  pollParticipant PollParticipant? @relation(fields: [pollParticipantId], references: [id], onDelete: SetNull)
+  user            User?            @relation(fields: [userId], references: [id], onDelete: SetNull)
+
+  @@unique([meetingId, pollParticipantId])
+  @@index([userId, meetingId])
+}
+
+model MeetingEvent {
+  id          String           @id @default(cuid())
+  meetingId   String
+  type        MeetingEventType
+  actorUserId String?
+  occurredAt  DateTime         @default(now())
+  metadata    Json?
+
+  meeting Meeting @relation(fields: [meetingId], references: [id], onDelete: Cascade)
+  actor   User?   @relation("MeetingEventActor", fields: [actorUserId], references: [id], onDelete: SetNull)
+
+  @@index([meetingId, occurredAt])
+}
+
+model PollFinalization {
+  pollId                 String   @id
+  candidateId            String
+  meetingId              String   @unique
+  finalizedByUserId      String
+  finalizedAt            DateTime @default(now())
+  recommendationSnapshot Json?
+
+  poll        Poll          @relation(fields: [pollId], references: [id], onDelete: Cascade)
+  candidate   PollCandidate @relation(fields: [candidateId, pollId], references: [id, pollId], onDelete: Restrict)
+  meeting     Meeting       @relation(fields: [meetingId], references: [id], onDelete: Restrict)
+  finalizedBy User          @relation("PollFinalizedBy", fields: [finalizedByUserId], references: [id], onDelete: Restrict)
+
+  @@index([candidateId, pollId])
+  @@index([finalizedByUserId])
 }
 
 model TimeSlot {

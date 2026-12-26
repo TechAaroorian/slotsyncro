@@ -1,5 +1,5 @@
 // apps/app/vitest.config.ts
-import { defineConfig } from "vitest/config";
+import { configDefaults, defineConfig } from "vitest/config";
 import react from "@vitejs/plugin-react";
 import { fileURLToPath } from "url";
 
@@ -7,6 +7,7 @@ export default defineConfig({
   plugins: [react()],
   test: {
     environment: "happy-dom",
+    exclude: [...configDefaults.exclude, "**/*.integration.test.ts"],
     env: {
       DATABASE_URL: "postgresql://mock:mock@localhost:5432/testdb",
     },

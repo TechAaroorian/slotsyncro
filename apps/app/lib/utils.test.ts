@@ -17,8 +17,8 @@ describe("lib/schemas/poll.ts", () => {
     const dataWithEmptyDesc = {
       title: "Team Retrospective",
       description: "   ", // Trims to "" -> transforms to undefined
-      slotDate: "2026-08-10",
-      startHours: ["09:00", "10:00"],
+      durationMinutes: 60,
+      candidateLocalStarts: ["2027-08-10T09:00", "2027-08-11T10:00"],
     };
 
     const parsed = CreatePollSchema.safeParse(dataWithEmptyDesc);
@@ -32,8 +32,8 @@ describe("lib/schemas/poll.ts", () => {
     const dataWithValidDesc = {
       title: "Team Retrospective",
       description: "Sprint 42 recap and backlog grooming", // Non-empty -> returns val
-      slotDate: "2026-08-10",
-      startHours: ["09:00", "10:00"],
+      durationMinutes: 60,
+      candidateLocalStarts: ["2027-08-10T09:00", "2027-08-11T10:00"],
     };
 
     const parsed = CreatePollSchema.safeParse(dataWithValidDesc);
@@ -45,14 +45,53 @@ describe("lib/schemas/poll.ts", () => {
     }
   });
 
-  it("should fail validation if startHours array is empty", () => {
+  it("should fail validation if candidateLocalStarts is empty", () => {
     const invalidData = {
       title: "Team Retrospective",
-      slotDate: "2026-08-10",
-      startHours: [],
+      durationMinutes: 60,
+      candidateLocalStarts: [],
     };
 
     const parsed = CreatePollSchema.safeParse(invalidData);
     expect(parsed.success).toBe(false);
+  });
+
+  it("deduplicates candidates and validates meeting duration", () => {
+    const parsed = CreatePollSchema.safeParse({
+      title: "Team Retrospective",
+      durationMinutes: "45",
+      candidateLocalStarts: [
+        "2027-08-11T10:00",
+        "2027-08-10T09:00",
+        "2027-08-10T09:00",
+      ],
+    });
+
+    expect(parsed.success).toBe(true);
+    if (parsed.success) {
+      expect(parsed.data.durationMinutes).toBe(45);
+      expect(parsed.data.candidateLocalStarts).toEqual([
+        "2027-08-10T09:00",
+        "2027-08-11T10:00",
+      ]);
+    }
+  });
+
+  it("accepts an optional local response deadline and rejects malformed values", () => {
+    const valid = CreatePollSchema.safeParse({
+      title: "Team Retrospective",
+      durationMinutes: 60,
+      deadlineLocal: "2027-08-09T18:00",
+      candidateLocalStarts: ["2027-08-10T09:00"],
+    });
+    const invalid = CreatePollSchema.safeParse({
+      title: "Team Retrospective",
+      durationMinutes: 60,
+      deadlineLocal: "tomorrow evening",
+      candidateLocalStarts: ["2027-08-10T09:00"],
+    });
+
+    expect(valid.success).toBe(true);
+    expect(invalid.success).toBe(false);
   });
 });

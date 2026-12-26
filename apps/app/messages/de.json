@@ -35,6 +35,25 @@
       "review": "Prüfen",
       "configure": "Einrichten"
     },
+    "recentPolls": {
+      "title": "Aktuelle Umfragen",
+      "description": "Prüfe Antworten, wähle eine endgültige Zeit oder öffne einen Umfragelink erneut.",
+      "create": "Umfrage erstellen",
+      "emptyTitle": "Noch keine Umfragen",
+      "emptyDescription": "Erstelle eine Gruppenumfrage, um Verfügbarkeiten zu sammeln.",
+      "updated": "Aktualisiert am {date}",
+      "confirmedFor": "Bestätigt für {time}",
+      "responses": "{responded}/{total} geantwortet",
+      "candidates": "{count} Terminvorschläge",
+      "manage": "Umfrage verwalten",
+      "status": {
+        "DRAFT": "Entwurf",
+        "OPEN": "Offen",
+        "FINALIZED": "Abgeschlossen",
+        "EXPIRED": "Abgelaufen",
+        "CANCELLED": "Abgebrochen"
+      }
+    },
     "actions": {
       "directScheduling": "Direkte Buchungen verwalten",
       "createPoll": "Gruppenumfrage erstellen"
@@ -73,12 +92,16 @@
     "titlePlaceholder": "z. B. Sprint-Planung oder Design-Review",
     "descLabel": "Beschreibung (Optional)",
     "descPlaceholder": "Kontext zum Meeting hinzufügen...",
-    "dateLabel": "Besprechungsdatum *",
-    "slotsLabel": "Verfügbare Zeitfenster auswählen (1-Stunden-Slots) *",
-    "slotsHint": "Nutze eine Schnellzeit oder füge eine genaue Uhrzeit hinzu. Wähle mindestens eine aus.",
+    "dateLabel": "Terminvorschlagsdatum *",
+    "timeZoneHint": "Die Zeiten verwenden die Zeitzone des Organisators: {timeZone}",
+    "durationLabel": "Besprechungsdauer (Minuten) *",
+    "deadlineLabel": "Antwortfrist (optional)",
+    "deadlineHint": "Die Abstimmung endet zu dieser Ortszeit in {timeZone}. Sie muss vor dem frühesten Vorschlag liegen.",
+    "slotsLabel": "Terminvorschläge hinzufügen *",
+    "slotsHint": "Wähle ein Datum und dann eine Schnellzeit oder genaue Uhrzeit. Ändere das Datum, um weitere Tage hinzuzufügen.",
     "customTimeLabel": "Bestimmte Uhrzeit",
     "addTime": "Uhrzeit hinzufügen",
-    "selectedTimesLabel": "Ausgewählte Zeiten",
+    "selectedTimesLabel": "Ausgewählte Terminvorschläge",
     "removeTime": "{time} entfernen",
     "howItWorks": {
       "title": "So funktioniert deine Umfrage",
@@ -117,6 +140,10 @@
     "slotAvailability": "Deine Verfügbarkeit pro Zeit-Slot",
     "nameRequiredError": "Bitte gib deinen Namen ein, um abzustimmen.",
     "invalidSubmissionError": "Prüfe deine Angaben und Verfügbarkeiten und versuche es erneut.",
+    "pollNotOpenError": "Diese Umfrage nimmt keine Antworten mehr an.",
+    "confirmedLabel": "Termin bestätigt",
+    "confirmedDescription": "Der Organisator hat diese Zeit bestätigt. Angezeigte Zeitzone: {timeZone}.",
+    "deadline": "Antworten sind bis {time} ({timeZone}) möglich.",
     "submitError": "Fehler beim Senden der Stimmen. Bitte versuche es erneut.",
     "successMessage": "Deine Verfügbarkeit wurde erfolgreich gespeichert.",
     "submitting": "Stimmen werden gesendet...",
@@ -125,6 +152,39 @@
       "yes": "Ja",
       "ifNeeded": "Bei Bedarf",
       "no": "Nein"
+    }
+  },
+  "PollFinalization": {
+    "title": "Umfrage abschließen",
+    "description": "Wähle die endgültige Zeit. Dadurch wird der bestätigte Termin erstellt und die Abstimmung geschlossen.",
+    "candidateLegend": "Endgültige Besprechungszeit auswählen",
+    "finalize": "Besprechungszeit bestätigen",
+    "finalizing": "Termin wird bestätigt...",
+    "cancel": "Umfrage abbrechen",
+    "cancelling": "Umfrage wird abgebrochen...",
+    "cancelConfirmation": "Diese Umfrage abbrechen? Teilnehmer können danach nicht mehr antworten.",
+    "cancelError": "Die Umfrage konnte nicht abgebrochen werden. Bitte versuche es erneut.",
+    "forbiddenError": "Nur der Organisator kann diese Umfrage abschließen.",
+    "candidateError": "Diese Option gehört nicht zu dieser Umfrage.",
+    "closedError": "Diese Umfrage ist bereits geschlossen oder abgeschlossen.",
+    "genericError": "Der Termin konnte nicht bestätigt werden. Bitte versuche es erneut."
+  },
+  "PollParticipants": {
+    "title": "Antworten der Teilnehmenden",
+    "description": "Prüfe jede Antwort und lege vor dem Abschluss fest, ob die Person erforderlich oder optional ist.",
+    "closedDescription": "Prüfe die Antworten und Teilnahmearten, die beim Schließen der Umfrage erfasst wurden.",
+    "empty": "Noch niemand hat geantwortet.",
+    "roleLabel": "Teilnahme",
+    "roleFor": "Teilnahmeanforderung für {name}",
+    "required": "Erforderlich",
+    "optional": "Optional",
+    "forbiddenError": "Nur der Organisator kann Teilnehmerrollen ändern.",
+    "closedError": "Teilnehmerrollen können nach dem Schließen nicht geändert werden.",
+    "genericError": "Die Teilnehmerrolle konnte nicht aktualisiert werden. Bitte erneut versuchen.",
+    "status": {
+      "YES": "Ja",
+      "IF_NEEDED": "Falls nötig",
+      "NO": "Nein"
     }
   }
 }
