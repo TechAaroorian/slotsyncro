@@ -46,3 +46,6 @@ next-env.d.ts
 
 # Turborepo
 **/.turbo/
+
+# VS Code workspace
+*.code-workspace
