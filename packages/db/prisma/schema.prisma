@@ -263,6 +263,13 @@ model Booking {
   // Unique identifier for iCalendar external sync
   icsUid String? @unique
 
+  // Optional client-supplied key to prevent duplicate bookings on retry
+  idempotencyKey String? @unique
+
+  // Link to the shared Meeting model created alongside this direct booking
+  meetingId String?  @unique
+  meeting   Meeting? @relation(fields: [meetingId], references: [id], onDelete: SetNull)
+
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
@@ -375,10 +382,11 @@ model Meeting {
   createdAt           DateTime      @default(now())
   updatedAt           DateTime      @updatedAt
 
-  workspace    Workspace            @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
-  participants MeetingParticipant[]
-  events       MeetingEvent[]
-  finalization PollFinalization?
+  workspace     Workspace            @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  participants  MeetingParticipant[]
+  events        MeetingEvent[]
+  finalization  PollFinalization?
+  directBooking Booking?
 
   @@index([workspaceId, startAt])
   @@index([status, startAt])

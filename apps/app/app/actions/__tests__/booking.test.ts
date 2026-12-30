@@ -1,10 +1,9 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { createBooking } from "../booking";
-import { db } from "@repo/db";
-import type { Booking, EventType } from "@prisma/client";
 
-const { mockEmailSend } = vi.hoisted(() => ({
+const { mockEmailSend, mockCreateDirectBooking } = vi.hoisted(() => ({
   mockEmailSend: vi.fn(),
+  mockCreateDirectBooking: vi.fn(),
 }));
 
 vi.mock("resend", () => ({
@@ -13,19 +12,8 @@ vi.mock("resend", () => ({
   },
 }));
 
-vi.mock("@repo/db", () => ({
-  db: {
-    eventType: {
-      findUnique: vi.fn(),
-    },
-    booking: {
-      findFirst: vi.fn(),
-      create: vi.fn(),
-    },
-    user: {
-      findUnique: vi.fn(),
-    },
-  },
+vi.mock("@/lib/bookings/create-direct-booking", () => ({
+  createDirectBooking: mockCreateDirectBooking,
 }));
 
 vi.mock("next/cache", () => ({
@@ -33,21 +21,6 @@ vi.mock("next/cache", () => ({
 }));
 
 describe("createBooking Server Action", () => {
-  beforeEach(() => {
-    vi.clearAllMocks();
-    process.env.RESEND_API_KEY = "re_test_key";
-    vi.mocked(db.user.findUnique).mockResolvedValue({
-      id: "usr_host",
-      name: "Test Host",
-      username: "test-host",
-      email: "host@example.com",
-    } as never);
-    mockEmailSend.mockResolvedValue({
-      data: { id: "email_123" },
-      error: null,
-    });
-  });
-
   const validPayload = {
     eventTypeId: "evt_123",
     hostId: "usr_host",
@@ -55,8 +28,29 @@ describe("createBooking Server Action", () => {
     guestEmail: "alice@example.com",
     guestNotes: "Looking forward to our chat",
     guestTimeZone: "America/New_York",
-    startTime: "2026-09-01T10:00:00.000Z",
+    startTime: "2027-01-15T10:00:00.000Z",
+    idempotencyKey: "idem_123",
   };
+
+  const createdSummary = {
+    bookingId: "bk_new_789",
+    meetingId: "mtg_new_789",
+    icsUid: "uid-789@slotsyncro.com",
+    startAt: new Date("2027-01-15T10:00:00.000Z"),
+    endAt: new Date("2027-01-15T10:30:00.000Z"),
+    eventTitle: "Discovery Call",
+    hostName: "Test Host",
+    hostEmail: "host@example.com",
+  };
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    process.env.RESEND_API_KEY = "re_test_key";
+    mockEmailSend.mockResolvedValue({
+      data: { id: "email_123" },
+      error: null,
+    });
+  });
 
   it("fails validation when required fields are missing or invalid", async () => {
     const response = await createBooking({
@@ -68,10 +62,27 @@ describe("createBooking Server Action", () => {
     if (!response.success) {
       expect(response.fieldErrors?.guestEmail).toBeDefined();
     }
+    expect(mockCreateDirectBooking).not.toHaveBeenCalled();
   });
 
-  it("returns error if event type does not exist or is archived", async () => {
-    vi.mocked(db.eventType.findUnique).mockResolvedValue(null);
+  it("fails validation when timezone is not a valid IANA timezone", async () => {
+    const response = await createBooking({
+      ...validPayload,
+      guestTimeZone: "Invalid/Zone",
+    });
+
+    expect(response.success).toBe(false);
+    if (!response.success) {
+      expect(response.fieldErrors?.guestTimeZone).toBeDefined();
+    }
+    expect(mockCreateDirectBooking).not.toHaveBeenCalled();
+  });
+
+  it("maps EVENT_UNAVAILABLE from the booking service", async () => {
+    mockCreateDirectBooking.mockResolvedValue({
+      success: false,
+      error: "EVENT_UNAVAILABLE",
+    });
 
     const response = await createBooking(validPayload);
     expect(response.success).toBe(false);
@@ -80,18 +91,11 @@ describe("createBooking Server Action", () => {
     }
   });
 
-  it("returns error if conflicting booking exists during fast UX check", async () => {
-    vi.mocked(db.eventType.findUnique).mockResolvedValue({
-      id: "evt_123",
-      duration: 30,
-      userId: "usr_host",
-      isArchived: false,
-      title: "Discovery Call",
-    } as unknown as EventType);
-
-    vi.mocked(db.booking.findFirst).mockResolvedValue({
-      id: "existing_bk_1",
-    } as unknown as Booking);
+  it("maps SLOT_CONFLICT from the booking service", async () => {
+    mockCreateDirectBooking.mockResolvedValue({
+      success: false,
+      error: "SLOT_CONFLICT",
+    });
 
     const response = await createBooking(validPayload);
     expect(response.success).toBe(false);
@@ -100,110 +104,67 @@ describe("createBooking Server Action", () => {
     }
   });
 
-  it("creates booking successfully when slot is available", async () => {
-    vi.mocked(db.eventType.findUnique).mockResolvedValue({
-      id: "evt_123",
-      duration: 30,
-      userId: "usr_host",
-      isArchived: false,
-      title: "Discovery Call",
-    } as unknown as EventType);
-
-    vi.mocked(db.booking.findFirst).mockResolvedValue(null);
-    vi.mocked(db.booking.create).mockResolvedValue({
-      id: "bk_new_789",
-    } as unknown as Booking);
+  it("creates booking, returns meetingId, and sends confirmation email", async () => {
+    mockCreateDirectBooking.mockResolvedValue({
+      success: true,
+      alreadyBooked: false,
+      booking: createdSummary,
+    });
 
     const response = await createBooking(validPayload);
     expect(response.success).toBe(true);
     if (response.success) {
       expect(response.bookingId).toBe("bk_new_789");
+      expect(response.meetingId).toBe("mtg_new_789");
+      expect(response.alreadyBooked).toBe(false);
       expect(response.emailDelivery).toEqual({
         status: "SENT",
         recipient: "alice@example.com",
       });
     }
+    expect(mockEmailSend).toHaveBeenCalledTimes(1);
   });
 
-  it("returns a generic fallback error if the database unexpectedly throws", async () => {
-    // 1. Mock a successful event type fetch
-    vi.mocked(db.eventType.findUnique).mockResolvedValue({
-      id: "evt_123",
-      duration: 30,
-      userId: "usr_host",
-      isArchived: false,
-      title: "Discovery Call",
-    } as unknown as EventType);
+  it("skips duplicate confirmation email on an idempotent replay", async () => {
+    mockCreateDirectBooking.mockResolvedValue({
+      success: true,
+      alreadyBooked: true,
+      booking: createdSummary,
+    });
 
-    // 2. Mock that the slot is completely free
-    vi.mocked(db.booking.findFirst).mockResolvedValue(null);
+    const response = await createBooking(validPayload);
+    expect(response.success).toBe(true);
+    if (response.success) {
+      expect(response.alreadyBooked).toBe(true);
+      expect(response.emailDelivery).toEqual({
+        status: "SKIPPED",
+        recipient: "alice@example.com",
+      });
+    }
+    expect(mockEmailSend).not.toHaveBeenCalled();
+  });
 
-    // 3. Force the Prisma create method to CRASH
-    vi.mocked(db.booking.create).mockRejectedValue(
+  it("returns a generic fallback error if the booking service throws unexpectedly", async () => {
+    mockCreateDirectBooking.mockRejectedValue(
       new Error("Database connection dropped"),
     );
-
-    // 4. Temporarily silence console.error so our test output stays clean
     const consoleSpy = vi.spyOn(console, "error").mockImplementation(() => {});
 
-    // 5. Execute the action
     const response = await createBooking(validPayload);
 
-    // 6. Verify we gracefully hit the catch block
     expect(response.success).toBe(false);
     if (!response.success) {
       expect(response.error).toContain("unexpected error occurred");
     }
-
-    // Cleanup the console spy
     consoleSpy.mockRestore();
   });
 
-  it("creates booking successfully when guestNotes is omitted (fallback to null)", async () => {
-    // 1. Mock DB dependencies
-    vi.mocked(db.eventType.findUnique).mockResolvedValue({
-      id: "evt_123",
-      duration: 30,
-      userId: "usr_host",
-      isArchived: false,
-      title: "Discovery Call",
-    } as unknown as EventType);
-    vi.mocked(db.booking.findFirst).mockResolvedValue(null);
-    vi.mocked(db.booking.create).mockResolvedValue({
-      id: "bk_new_no_notes",
-    } as unknown as Booking);
-
-    // 2 & 3. Execute Action with an empty string
-    const response = await createBooking({
-      ...validPayload,
-      guestNotes: "", // The empty string satisfies TS, but is falsy enough to trigger `|| null`
-    });
-
-    // 4. Assert Success and verify the fallback to null was used
-    expect(response.success).toBe(true);
-
-    // Pro-tip: Assert that Prisma was actually called with `guestNotes: null`
-    expect(db.booking.create).toHaveBeenCalledWith(
-      expect.objectContaining({
-        data: expect.objectContaining({
-          guestNotes: null,
-        }),
-      }),
-    );
-  });
-
   it("keeps the booking successful when confirmation email delivery fails", async () => {
-    vi.mocked(db.eventType.findUnique).mockResolvedValue({
-      id: "evt_123",
-      duration: 30,
-      userId: "usr_host",
-      isArchived: false,
-      title: "Discovery Call",
-    } as unknown as EventType);
-    vi.mocked(db.booking.findFirst).mockResolvedValue(null);
-    vi.mocked(db.booking.create).mockResolvedValue({
-      id: "bk_email_failed",
-    } as unknown as Booking);
+    mockCreateDirectBooking.mockResolvedValue({
+      success: true,
+      alreadyBooked: false,
+      booking: createdSummary,
+    });
     mockEmailSend.mockResolvedValue({
       data: null,
       error: { message: "Provider unavailable" },
@@ -214,7 +175,7 @@ describe("createBooking Server Action", () => {
 
     expect(response.success).toBe(true);
     if (response.success) {
-      expect(response.bookingId).toBe("bk_email_failed");
+      expect(response.bookingId).toBe("bk_new_789");
       expect(response.emailDelivery.status).toBe("FAILED");
     }
     consoleSpy.mockRestore();

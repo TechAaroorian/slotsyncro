@@ -1,6 +1,6 @@
 "use client";
 
-import { useTransition } from "react";
+import { useState, useTransition } from "react";
 import { useForm, type Resolver } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { createBookingSchema, type CreateBookingInput } from "@/lib/schemas";
@@ -42,6 +42,7 @@ export function BookingForm({
   onSuccess,
 }: BookingFormProps) {
   const [isPending, startTransition] = useTransition();
+  const [idempotencyKey] = useState(() => crypto.randomUUID());
 
   // Check if the current viewer is the owner of the page
   const isOwnPage = loggedInUser?.id === hostId;
@@ -62,6 +63,7 @@ export function BookingForm({
       guestName: loggedInUser?.name || "",
       guestEmail: loggedInUser?.email || "",
       guestNotes: "",
+      idempotencyKey,
     },
   });
 

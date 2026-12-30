@@ -1,7 +1,7 @@
 "use server";
 
-import { db } from "@repo/db";
 import { createBookingSchema, type CreateBookingInput } from "@/lib/schemas";
+import { createDirectBooking } from "@/lib/bookings/create-direct-booking";
 import { revalidatePath } from "next/cache";
 import { Resend } from "resend";
 import { createEvent, type EventAttributes } from "ics";
@@ -10,19 +10,30 @@ import { render } from "@react-email/components";
 import { formatInTimeZone } from "date-fns-tz";
 
 export type EmailDeliveryResult = {
-  status: "SENT" | "FAILED";
+  status: "SENT" | "FAILED" | "SKIPPED";
   recipient: string;
 };
 
 export type CreateBookingSuccess = {
   success: true;
   bookingId: string;
+  meetingId: string | null;
+  alreadyBooked?: boolean;
   emailDelivery: EmailDeliveryResult;
 };
 
 export type CreateBookingResult =
   | CreateBookingSuccess
   | { success: false; error: string; fieldErrors?: Record<string, string[]> };
+
+const BOOKING_ERROR_MESSAGES = {
+  INVALID_TIMEZONE: "Please select a valid timezone.",
+  PAST_SLOT: "Please select a future time slot.",
+  EVENT_UNAVAILABLE:
+    "This event type or host is no longer active or available.",
+  SLOT_CONFLICT:
+    "This time slot was just booked by someone else. Please select another slot.",
+} as const;
 
 export async function createBooking(
   rawInput: CreateBookingInput,
@@ -45,103 +56,68 @@ export async function createBooking(
     guestNotes,
     guestTimeZone,
     startTime,
+    idempotencyKey,
   } = result.data;
 
   try {
-    // 1. Fetch EventType AND Host details
-    const eventType = await db.eventType.findUnique({
-      where: { id: eventTypeId },
-      select: { duration: true, userId: true, isArchived: true, title: true },
+    const bookingResult = await createDirectBooking({
+      eventTypeId,
+      hostId,
+      guestName,
+      guestEmail,
+      guestNotes,
+      guestTimeZone,
+      startTime: new Date(startTime),
+      idempotencyKey,
     });
 
-    const host = await db.user.findUnique({
-      where: { id: hostId },
-      select: { name: true, username: true, email: true },
-    });
-
-    if (
-      !eventType ||
-      eventType.isArchived ||
-      eventType.userId !== hostId ||
-      !host
-    ) {
+    if (!bookingResult.success) {
       return {
         success: false,
-        error: "This event type or host is no longer active or available.",
+        error: BOOKING_ERROR_MESSAGES[bookingResult.error],
       };
     }
 
-    const startDateTime = new Date(startTime);
-    const endDateTime = new Date(
-      startDateTime.getTime() + eventType.duration * 60 * 1000,
-    );
+    const { booking, alreadyBooked } = bookingResult;
 
-    // 2. Prevent Double Booking
-    const conflictingBooking = await db.booking.findFirst({
-      where: {
-        hostId,
-        status: { in: ["PENDING", "ACCEPTED"] },
-        AND: [
-          { startTime: { lt: endDateTime } },
-          { endTime: { gt: startDateTime } },
-        ],
-      },
-    });
-
-    if (conflictingBooking) {
+    // Retried idempotent submissions must not send duplicate confirmation emails.
+    if (alreadyBooked) {
       return {
-        success: false,
-        error:
-          "This time slot was just booked by someone else. Please select another slot.",
+        success: true,
+        bookingId: booking.bookingId,
+        meetingId: booking.meetingId,
+        alreadyBooked: true,
+        emailDelivery: { status: "SKIPPED", recipient: guestEmail },
       };
     }
 
-    // 3. Generate a Unique ID for Calendar Sync (Idempotency)
-    const icsUid = crypto.randomUUID() + "@slotsyncro.com";
-
-    // 4. Create Booking Record in Database
-    const newBooking = await db.booking.create({
-      data: {
-        eventTypeId,
-        hostId,
-        guestName,
-        guestEmail,
-        guestNotes: guestNotes || null,
-        guestTimeZone,
-        startTime: startDateTime,
-        endTime: endDateTime,
-        status: "ACCEPTED",
-        icsUid, // ✨ Save the unique calendar ID
-      },
-    });
-
-    // 5. Generate the .ics Calendar File
+    // Generate the .ics Calendar File
     const icsEvent: EventAttributes = {
       start: [
-        startDateTime.getUTCFullYear(),
-        startDateTime.getUTCMonth() + 1, // ics months are 1-indexed
-        startDateTime.getUTCDate(),
-        startDateTime.getUTCHours(),
-        startDateTime.getUTCMinutes(),
+        booking.startAt.getUTCFullYear(),
+        booking.startAt.getUTCMonth() + 1, // ics months are 1-indexed
+        booking.startAt.getUTCDate(),
+        booking.startAt.getUTCHours(),
+        booking.startAt.getUTCMinutes(),
       ],
       end: [
-        endDateTime.getUTCFullYear(),
-        endDateTime.getUTCMonth() + 1,
-        endDateTime.getUTCDate(),
-        endDateTime.getUTCHours(),
-        endDateTime.getUTCMinutes(),
+        booking.endAt.getUTCFullYear(),
+        booking.endAt.getUTCMonth() + 1,
+        booking.endAt.getUTCDate(),
+        booking.endAt.getUTCHours(),
+        booking.endAt.getUTCMinutes(),
       ],
       startInputType: "utc",
       startOutputType: "utc",
-      title: `${eventType.title} with ${host.name || host.username}`,
+      title: `${booking.eventTitle} with ${booking.hostName}`,
       description: guestNotes || "Scheduled via SlotSyncro",
       attendees: [{ name: guestName, email: guestEmail }],
-      uid: icsUid,
-      ...(host.email
+      uid: booking.icsUid,
+      ...(booking.hostEmail
         ? {
             organizer: {
-              name: host.name || host.username || "Host",
-              email: host.email,
+              name: booking.hostName,
+              email: booking.hostEmail,
             },
           }
         : {}),
@@ -167,15 +143,15 @@ export async function createBooking(
         const emailHtml = await render(
           BookingConfirmationEmail({
             guestName,
-            hostName: host.name || host.username || "Host",
-            eventTitle: eventType.title,
+            hostName: booking.hostName,
+            eventTitle: booking.eventTitle,
             date: formatInTimeZone(
-              startDateTime,
+              booking.startAt,
               guestTimeZone,
               "EEEE, MMMM d, yyyy",
             ),
             time: formatInTimeZone(
-              startDateTime,
+              booking.startAt,
               guestTimeZone,
               "h:mm a zzz",
             ),
@@ -186,7 +162,7 @@ export async function createBooking(
         const { error: resendError } = await resend.emails.send({
           from: "SlotSyncro <onboarding@resend.dev>", // Testing domain
           to: guestEmail,
-          subject: `Confirmed: ${eventType.title} with ${host.name || host.username}`,
+          subject: `Confirmed: ${booking.eventTitle} with ${booking.hostName}`,
           html: emailHtml,
           attachments: [
             {
@@ -203,7 +179,7 @@ export async function createBooking(
         emailDelivery = { status: "SENT", recipient: guestEmail };
       } catch (emailError) {
         console.error(
-          `Booking ${newBooking.id} was created, but confirmation email delivery failed:`,
+          `Booking ${booking.bookingId} was created, but confirmation email delivery failed:`,
           emailError,
         );
       }
@@ -214,7 +190,9 @@ export async function createBooking(
 
     return {
       success: true,
-      bookingId: newBooking.id,
+      bookingId: booking.bookingId,
+      meetingId: booking.meetingId,
+      alreadyBooked: false,
       emailDelivery,
     };
   } catch (error) {
