@@ -13,18 +13,32 @@ export const CreatePollSchema = z.object({
     .max(300, { message: "Description cannot exceed 300 characters." })
     .optional()
     .transform((val) => (val === "" ? undefined : val)), // Converts empty string "" to undefined
-  slotDate: z
-    .string()
-    .min(1, { message: "Please select a valid meeting date." }),
-  startHours: z
+  durationMinutes: z.coerce
+    .number()
+    .int()
+    .min(15, { message: "Meeting duration must be at least 15 minutes." })
+    .max(480, { message: "Meeting duration cannot exceed 8 hours." }),
+  deadlineLocal: z.preprocess(
+    (value) =>
+      value == null || (typeof value === "string" && value.trim() === "")
+        ? undefined
+        : value,
+    z
+      .string()
+      .regex(/^\d{4}-\d{2}-\d{2}T([01]\d|2[0-3]):[0-5]\d$/, {
+        message: "The response deadline must contain a valid date and time.",
+      })
+      .optional(),
+  ),
+  candidateLocalStarts: z
     .array(
-      z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, {
-        message: "Each time slot must use the HH:mm format.",
+      z.string().regex(/^\d{4}-\d{2}-\d{2}T([01]\d|2[0-3]):[0-5]\d$/, {
+        message: "Each candidate must contain a valid local date and time.",
       }),
     )
-    .min(1, { message: "Please select at least one time slot." })
-    .max(24, { message: "A poll can contain at most 24 time slots." })
-    .transform((times) => [...new Set(times)].sort()),
+    .min(1, { message: "Please select at least one candidate time." })
+    .max(48, { message: "A poll can contain at most 48 candidate times." })
+    .transform((candidates) => [...new Set(candidates)].sort()),
 });
 
 // TypeScript type inferred directly from the Zod Schema
@@ -54,8 +68,9 @@ export type PollFormState = {
   errors?: {
     title?: string[];
     description?: string[];
-    slotDate?: string[];
-    startHours?: string[];
+    durationMinutes?: string[];
+    deadlineLocal?: string[];
+    candidateLocalStarts?: string[];
     formError?: string[];
   };
 };

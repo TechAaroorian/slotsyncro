@@ -2,6 +2,9 @@
 import "@testing-library/jest-dom";
 import { vi } from "vitest";
 
+// The real marker intentionally throws outside Next.js' server build condition.
+vi.mock("server-only", () => ({}));
+
 // 🟢 Global mock for next-intl across all test suites
 vi.mock("next-intl", () => ({
   useTranslations: () => (key: string, params?: Record<string, unknown>) => {
@@ -31,6 +34,13 @@ vi.mock("@/auth", () => ({
 vi.mock("next/cache", () => ({
   revalidatePath: vi.fn(),
   revalidateTag: vi.fn(),
+}));
+
+vi.mock("next/headers", () => ({
+  cookies: vi.fn().mockResolvedValue({
+    get: vi.fn(),
+    set: vi.fn(),
+  }),
 }));
 
 // Mock Next.js navigation utilities

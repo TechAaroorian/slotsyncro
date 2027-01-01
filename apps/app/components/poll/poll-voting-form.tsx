@@ -84,6 +84,8 @@ export function PollVotingForm({
           setErrorMessage(
             result.error === "INVALID_SUBMISSION"
               ? t("invalidSubmissionError")
+              : result.error === "POLL_NOT_OPEN"
+                ? t("pollNotOpenError")
               : t("submitError"),
           );
           return;

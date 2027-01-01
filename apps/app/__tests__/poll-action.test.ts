@@ -4,15 +4,33 @@ import { submitPollVotes } from "@/app/actions/poll";
 import { db } from "@repo/db";
 import { auth } from "@/auth";
 import type { Session } from "next-auth";
+import { cookies } from "next/headers";
 
-const availabilityMocks = vi.hoisted(() => ({
-  deleteMany: vi.fn().mockResolvedValue({ count: 1 }),
-  createMany: vi.fn().mockResolvedValue({ count: 2 }),
+const transactionMocks = vi.hoisted(() => ({
+  pollFindUnique: vi.fn().mockResolvedValue({
+    status: "OPEN",
+    deadlineAt: null,
+    candidates: [{ id: "slot-1" }, { id: "slot-2" }],
+    slots: [{ id: "slot-1" }, { id: "slot-2" }],
+  }),
+  participantFindFirst: vi.fn().mockResolvedValue(null),
+  participantCreate: vi.fn().mockResolvedValue({ id: "participant-1" }),
+  participantUpdate: vi.fn().mockResolvedValue({ id: "participant-1" }),
+  participantUpsert: vi.fn().mockResolvedValue({ id: "participant-user-1" }),
+  preferenceDeleteMany: vi.fn().mockResolvedValue({ count: 2 }),
+  preferenceCreateMany: vi.fn().mockResolvedValue({ count: 2 }),
 }));
 
 // Define a type for the transaction client mock
 type MockTx = {
-  availability: {
+  poll: { findUnique: ReturnType<typeof vi.fn> };
+  pollParticipant: {
+    findFirst: ReturnType<typeof vi.fn>;
+    create: ReturnType<typeof vi.fn>;
+    update: ReturnType<typeof vi.fn>;
+    upsert: ReturnType<typeof vi.fn>;
+  };
+  pollPreference: {
     deleteMany: ReturnType<typeof vi.fn>;
     createMany: ReturnType<typeof vi.fn>;
   };
@@ -29,7 +47,17 @@ vi.mock("@repo/db", async (importOriginal) => {
       $transaction: vi.fn(
         async <T>(callback: (tx: MockTx) => Promise<T>): Promise<T> => {
           const mockTx: MockTx = {
-            availability: availabilityMocks,
+            poll: { findUnique: transactionMocks.pollFindUnique },
+            pollParticipant: {
+              findFirst: transactionMocks.participantFindFirst,
+              create: transactionMocks.participantCreate,
+              update: transactionMocks.participantUpdate,
+              upsert: transactionMocks.participantUpsert,
+            },
+            pollPreference: {
+              deleteMany: transactionMocks.preferenceDeleteMany,
+              createMany: transactionMocks.preferenceCreateMany,
+            },
           };
           return callback(mockTx);
         },
@@ -95,37 +123,105 @@ describe("actions/poll - submitPollVotes()", () => {
       pollId: "poll-1",
       participantName: "Marcus Wright",
       participantEmail: "marcus@example.com",
-      votes: [{ slotId: "slot-1", status: "YES" }],
+      votes: [
+        { slotId: "slot-1", status: "YES" },
+        { slotId: "slot-2", status: "NO" },
+      ],
     });
 
     expect(result).toEqual({ success: true });
-    expect(availabilityMocks.deleteMany).toHaveBeenCalledWith({
-      where: {
+    expect(transactionMocks.participantUpsert).toHaveBeenCalledWith({
+      where: { pollId_userId: { pollId: "poll-1", userId: "user-1" } },
+      update: expect.objectContaining({
+        displayName: "Marcus Wright",
+        email: "marcus@example.com",
+        responseStatus: "RESPONDED",
+      }),
+      create: expect.objectContaining({
         pollId: "poll-1",
-        OR: [
-          { userId: "user-1" },
-          {
-            userId: null,
-            participantName: {
-              equals: "Marcus Wright",
-              mode: "insensitive",
-            },
-          },
-        ],
-      },
+        userId: "user-1",
+        displayName: "Marcus Wright",
+        email: "marcus@example.com",
+        responseStatus: "RESPONDED",
+      }),
+      select: { id: true },
     });
-    expect(availabilityMocks.createMany).toHaveBeenCalledWith({
+    expect(transactionMocks.preferenceCreateMany).toHaveBeenCalledWith({
       data: [
         {
           pollId: "poll-1",
-          timeSlotId: "slot-1",
-          participantName: "Marcus Wright",
-          participantEmail: "marcus@example.com",
-          userId: "user-1",
+          participantId: "participant-user-1",
+          candidateId: "slot-1",
           status: "YES",
+        },
+        {
+          pollId: "poll-1",
+          participantId: "participant-user-1",
+          candidateId: "slot-2",
+          status: "NO",
         },
       ],
     });
+  });
+
+  it("rejects candidate IDs that do not belong to the poll", async () => {
+    const result = await submitPollVotes({
+      pollId: "poll-1",
+      participantName: "Alex",
+      votes: [
+        { slotId: "slot-1", status: "YES" },
+        { slotId: "candidate-from-another-poll", status: "NO" },
+      ],
+    });
+
+    expect(result).toEqual({ success: false, error: "INVALID_SUBMISSION" });
+    expect(transactionMocks.preferenceCreateMany).not.toHaveBeenCalled();
+  });
+
+  it("rejects responses after a poll is finalized", async () => {
+    transactionMocks.pollFindUnique.mockResolvedValueOnce({
+      status: "FINALIZED",
+      deadlineAt: null,
+      candidates: [{ id: "slot-1" }],
+      slots: [{ id: "slot-1" }],
+    });
+
+    const result = await submitPollVotes({
+      pollId: "poll-1",
+      participantName: "Alex",
+      votes: [{ slotId: "slot-1", status: "YES" }],
+    });
+
+    expect(result).toEqual({ success: false, error: "POLL_NOT_OPEN" });
+  });
+
+  it("stores only a hash and sets an HttpOnly edit cookie for an anonymous voter", async () => {
+    const cookieStore = await cookies();
+    vi.mocked(cookieStore.get).mockReturnValueOnce(undefined);
+
+    const result = await submitPollVotes({
+      pollId: "poll-1",
+      participantName: "Anonymous Alex",
+      votes: [
+        { slotId: "slot-1", status: "YES" },
+        { slotId: "slot-2", status: "IF_NEEDED" },
+      ],
+    });
+
+    expect(result).toEqual({ success: true });
+    expect(transactionMocks.participantCreate).toHaveBeenCalledWith({
+      data: expect.objectContaining({
+        pollId: "poll-1",
+        displayName: "Anonymous Alex",
+        editTokenHash: expect.stringMatching(/^[a-f0-9]{64}$/),
+      }),
+      select: { id: true },
+    });
+    expect(cookieStore.set).toHaveBeenCalledWith(
+      "slotsyncro_poll_poll-1",
+      expect.any(String),
+      expect.objectContaining({ httpOnly: true, sameSite: "lax" }),
+    );
   });
 
   it("should handle unexpected database failures gracefully", async () => {

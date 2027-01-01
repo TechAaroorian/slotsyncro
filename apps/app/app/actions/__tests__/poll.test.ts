@@ -1,9 +1,20 @@
 // apps/app/app/actions/__tests__/poll.test.ts
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { submitPollVotes, createPoll } from "../poll";
+import {
+  submitPollVotes,
+  createPoll,
+  finalizePollAction,
+  cancelPollAction,
+  updateParticipantRoleAction,
+} from "../poll";
 import { db } from "@repo/db";
 import { auth } from "@/auth";
 import { redirect } from "next/navigation";
+import { ensurePersonalWorkspace } from "@/lib/workspaces/ensure-personal-workspace";
+import { finalizePoll } from "@/lib/polls/finalize-poll";
+import { revalidatePath } from "next/cache";
+import { cancelPoll } from "@/lib/polls/cancel-poll";
+import { updateParticipantRole } from "@/lib/polls/update-participant-role";
 
 // 1. Mock Auth session
 vi.mock("@/auth", () => ({
@@ -22,8 +33,29 @@ vi.mock("@repo/db", () => ({
         title: "Strategy Sync",
       }),
     },
+    user: {
+      findUnique: vi.fn().mockResolvedValue({ timeZone: "Asia/Kolkata" }),
+    },
     $transaction: vi.fn(async (callback) => {
       return callback({
+        poll: {
+          findUnique: vi.fn().mockResolvedValue({
+            status: "OPEN",
+            deadlineAt: null,
+            candidates: [{ id: "slot-1" }, { id: "slot-2" }],
+            slots: [{ id: "slot-1" }, { id: "slot-2" }],
+          }),
+        },
+        pollParticipant: {
+          upsert: vi.fn().mockResolvedValue({ id: "participant-1" }),
+          findFirst: vi.fn().mockResolvedValue(null),
+          create: vi.fn().mockResolvedValue({ id: "participant-1" }),
+          update: vi.fn().mockResolvedValue({ id: "participant-1" }),
+        },
+        pollPreference: {
+          deleteMany: vi.fn().mockResolvedValue({ count: 1 }),
+          createMany: vi.fn().mockResolvedValue({ count: 2 }),
+        },
         availability: {
           deleteMany: vi.fn().mockResolvedValue({ count: 1 }),
           createMany: vi.fn().mockResolvedValue({ count: 2 }),
@@ -31,6 +63,24 @@ vi.mock("@repo/db", () => ({
       });
     }),
   },
+}));
+
+vi.mock("@/lib/workspaces/ensure-personal-workspace", () => ({
+  ensurePersonalWorkspace: vi.fn().mockResolvedValue({
+    id: "workspace-123",
+  }),
+}));
+
+vi.mock("@/lib/polls/finalize-poll", () => ({
+  finalizePoll: vi.fn(),
+}));
+
+vi.mock("@/lib/polls/cancel-poll", () => ({
+  cancelPoll: vi.fn(),
+}));
+
+vi.mock("@/lib/polls/update-participant-role", () => ({
+  updateParticipantRole: vi.fn(),
 }));
 
 // 3. Mock next/navigation redirect
@@ -61,10 +111,10 @@ describe("actions/poll.ts", () => {
       const formData = new FormData();
       formData.append("title", "Weekly Standup");
       formData.append("description", "Team alignment meeting");
-      formData.append("slotDate", "2026-08-10");
-      // Append each array item individually so formData.getAll("startHours") reads string[]
-      formData.append("startHours", "09:00");
-      formData.append("startHours", "10:00");
+      formData.append("durationMinutes", "45");
+      formData.append("deadlineLocal", "2027-08-09T18:00");
+      formData.append("candidateLocalStarts", "2027-08-10T09:00");
+      formData.append("candidateLocalStarts", "2027-08-11T10:00");
 
       await createPoll("es", { errors: {} }, formData);
 
@@ -73,7 +123,15 @@ describe("actions/poll.ts", () => {
           title: "Weekly Standup",
           description: "Team alignment meeting",
           hostId: "user-host-123",
+          workspaceId: "workspace-123",
+          durationMinutes: 45,
+          organizerTimeZone: "Asia/Kolkata",
+          deadlineAt: new Date("2027-08-09T12:30:00.000Z"),
         }),
+      });
+      expect(ensurePersonalWorkspace).toHaveBeenCalledWith({
+        userId: "user-host-123",
+        userName: undefined,
       });
       expect(redirect).toHaveBeenCalledWith(
         "/es/poll/weekly-standup-xyz12",
@@ -84,25 +142,31 @@ describe("actions/poll.ts", () => {
       const formData = new FormData();
       // Using characters that get completely stripped by regex to force baseSlug fallback ("poll")
       formData.append("title", "!!!");
-      formData.append("slotDate", "2026-08-10");
-      formData.append("startHours", "09:00");
-      formData.append("startHours", "09:00");
+      formData.append("durationMinutes", "60");
+      formData.append("candidateLocalStarts", "2027-08-10T09:00");
+      formData.append("candidateLocalStarts", "2027-08-10T09:00");
 
       await createPoll("en", { errors: {} }, formData);
 
       expect(db.poll.create).toHaveBeenCalledWith({
         data: expect.objectContaining({
           slug: expect.stringMatching(/^poll-/),
-          slots: {
-            create: [
-              expect.objectContaining({
-                startTime: expect.any(Date),
-                endTime: expect.any(Date),
-              }),
-            ],
-          },
+          candidates: { create: [expect.objectContaining({ id: expect.any(String), startAt: expect.any(Date), endAt: expect.any(Date) })] },
+          slots: { create: [expect.objectContaining({ id: expect.any(String), startTime: expect.any(Date), endTime: expect.any(Date) })] },
         }),
       });
+
+      const createCall = vi.mocked(db.poll.create).mock.calls.at(-1)?.[0];
+      const candidate = createCall?.data.candidates?.create;
+      const slot = createCall?.data.slots?.create;
+      expect(Array.isArray(candidate) && Array.isArray(slot)).toBe(true);
+      if (Array.isArray(candidate) && Array.isArray(slot)) {
+        expect(candidate[0].id).toBe(slot[0].id);
+        const startAt = new Date(candidate[0].startAt);
+        const endAt = new Date(candidate[0].endAt);
+        expect(startAt.toISOString()).toBe("2027-08-10T03:30:00.000Z");
+        expect(endAt.getTime() - startAt.getTime()).toBe(60 * 60 * 1000);
+      }
     });
 
     // Add inside the describe("submitPollVotes()", ...) block:
@@ -112,7 +176,10 @@ describe("actions/poll.ts", () => {
         pollId: "poll-123",
         participantName: "Alex Mercer",
         participantEmail: "   ", // Whitespace email forces fallback to null
-        votes: [{ slotId: "slot-1", status: "YES" }],
+        votes: [
+          { slotId: "slot-1", status: "YES" },
+          { slotId: "slot-2", status: "NO" },
+        ],
       });
 
       expect(result.success).toBe(true);
@@ -148,8 +215,8 @@ describe("actions/poll.ts", () => {
 
       const formData = new FormData();
       formData.append("title", "Failed Poll");
-      formData.append("slotDate", "2026-08-10");
-      formData.append("startHours", "09:00");
+      formData.append("durationMinutes", "60");
+      formData.append("candidateLocalStarts", "2027-08-10T09:00");
 
       const result = await createPoll("en", { errors: {} }, formData);
 
@@ -197,12 +264,137 @@ describe("actions/poll.ts", () => {
       const result = await submitPollVotes({
         pollId: "poll-123",
         participantName: "Alex Mercer",
-        votes: [{ slotId: "slot-1", status: "YES" }],
+        votes: [
+          { slotId: "slot-1", status: "YES" },
+          { slotId: "slot-2", status: "NO" },
+        ],
       });
 
       expect(result.success).toBe(false);
       expect(result).toEqual({ success: false, error: "DATABASE_ERROR" });
       consoleSpy.mockRestore();
+    });
+  });
+
+  describe("finalizePollAction()", () => {
+    it("requires an authenticated user", async () => {
+      vi.mocked(auth).mockResolvedValueOnce(
+        null as unknown as Awaited<ReturnType<typeof auth>>,
+      );
+
+      const result = await finalizePollAction({
+        pollId: "poll-123",
+        pollSlug: "weekly-standup-xyz12",
+        candidateId: "candidate-1",
+        locale: "en",
+      });
+
+      expect(result).toEqual({
+        success: false,
+        error: "UNAUTHENTICATED",
+      });
+      expect(finalizePoll).not.toHaveBeenCalled();
+    });
+
+    it("delegates to the application service and refreshes the public page", async () => {
+      vi.mocked(finalizePoll).mockResolvedValueOnce({
+        success: true,
+        alreadyFinalized: false,
+        meeting: {
+          id: "meeting-1",
+          startAt: new Date("2027-08-10T03:30:00.000Z"),
+          endAt: new Date("2027-08-10T04:30:00.000Z"),
+          displayTimeZone: "Asia/Kolkata",
+        },
+      });
+
+      const result = await finalizePollAction({
+        pollId: "poll-123",
+        pollSlug: "weekly-standup-xyz12",
+        candidateId: "candidate-1",
+        locale: "es",
+      });
+
+      expect(finalizePoll).toHaveBeenCalledWith({
+        pollId: "poll-123",
+        candidateId: "candidate-1",
+        actorUserId: "user-host-123",
+      });
+      expect(revalidatePath).toHaveBeenCalledWith(
+        "/es/poll/weekly-standup-xyz12",
+      );
+      expect(result).toEqual({
+        success: true,
+        alreadyFinalized: false,
+      });
+    });
+  });
+
+  describe("cancelPollAction()", () => {
+    it("delegates organizer cancellation and refreshes the poll page", async () => {
+      vi.mocked(cancelPoll).mockResolvedValueOnce({
+        success: true,
+        alreadyCancelled: false,
+      });
+
+      const result = await cancelPollAction({
+        pollId: "poll-123",
+        pollSlug: "weekly-standup-xyz12",
+        locale: "de",
+      });
+
+      expect(cancelPoll).toHaveBeenCalledWith({
+        pollId: "poll-123",
+        actorUserId: "user-host-123",
+      });
+      expect(revalidatePath).toHaveBeenCalledWith(
+        "/de/poll/weekly-standup-xyz12",
+      );
+      expect(result).toEqual({
+        success: true,
+        alreadyCancelled: false,
+      });
+    });
+  });
+
+  describe("updateParticipantRoleAction()", () => {
+    it("delegates an organizer role change and refreshes the poll page", async () => {
+      vi.mocked(updateParticipantRole).mockResolvedValueOnce({ success: true });
+
+      const result = await updateParticipantRoleAction({
+        pollId: "poll-123",
+        pollSlug: "weekly-standup-xyz12",
+        participantId: "participant-1",
+        role: "OPTIONAL",
+        locale: "en",
+      });
+
+      expect(updateParticipantRole).toHaveBeenCalledWith({
+        pollId: "poll-123",
+        participantId: "participant-1",
+        role: "OPTIONAL",
+        actorUserId: "user-host-123",
+      });
+      expect(revalidatePath).toHaveBeenCalledWith(
+        "/en/poll/weekly-standup-xyz12",
+      );
+      expect(result).toEqual({ success: true });
+    });
+
+    it("rejects an invalid participant role before calling the service", async () => {
+      const result = await updateParticipantRoleAction({
+        pollId: "poll-123",
+        pollSlug: "weekly-standup-xyz12",
+        participantId: "participant-1",
+        role: "HOST" as "REQUIRED",
+        locale: "en",
+      });
+
+      expect(result).toEqual({
+        success: false,
+        error: "INVALID_SUBMISSION",
+      });
+      expect(updateParticipantRole).not.toHaveBeenCalled();
     });
   });
 });

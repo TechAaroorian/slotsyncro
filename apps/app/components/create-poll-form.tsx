@@ -13,30 +13,46 @@ import { Card, CardContent } from "@/components/ui/card";
 const initialState: PollFormState = {};
 const quickTimes = ["09:00", "10:00", "11:00", "12:00", "13:00", "14:00", "15:00", "16:00", "17:00"];
 
-export function CreatePollForm({ locale }: { locale: string }) {
+function localDateValue(date: Date) {
+  const year = date.getFullYear();
+  const month = String(date.getMonth() + 1).padStart(2, "0");
+  const day = String(date.getDate()).padStart(2, "0");
+  return `${year}-${month}-${day}`;
+}
+
+export function CreatePollForm({
+  locale,
+  organizerTimeZone,
+}: {
+  locale: string;
+  organizerTimeZone: string;
+}) {
   const t = useTranslations("CreatePoll");
   const createLocalizedPoll = createPoll.bind(null, locale);
   const [state, formAction, isPending] = useActionState(
     createLocalizedPoll,
     initialState,
   );
-  const [selectedTimes, setSelectedTimes] = useState<string[]>([]);
+  const [candidateDate, setCandidateDate] = useState(() => localDateValue(new Date()));
+  const [selectedCandidates, setSelectedCandidates] = useState<string[]>([]);
   const [customTime, setCustomTime] = useState("");
 
   function toggleTime(time: string) {
-    setSelectedTimes((current) =>
-      current.includes(time)
-        ? current.filter((value) => value !== time)
-        : [...current, time].sort(),
+    const candidate = `${candidateDate}T${time}`;
+    setSelectedCandidates((current) =>
+      current.includes(candidate)
+        ? current.filter((value) => value !== candidate)
+        : [...current, candidate].sort(),
     );
   }
 
   function addCustomTime() {
     if (!customTime) return;
-    setSelectedTimes((current) =>
-      current.includes(customTime)
+    const candidate = `${candidateDate}T${customTime}`;
+    setSelectedCandidates((current) =>
+      current.includes(candidate)
         ? current
-        : [...current, customTime].sort(),
+        : [...current, candidate].sort(),
     );
     setCustomTime("");
   }
@@ -82,18 +98,52 @@ export function CreatePollForm({ locale }: { locale: string }) {
             )}
           </div>
 
-          {/* Meeting Date */}
+          {/* Candidate builder */}
           <div className="space-y-2">
-            <Label htmlFor="slotDate">{t("dateLabel")}</Label>
+            <Label htmlFor="candidateDate">{t("dateLabel")}</Label>
             <Input
-              id="slotDate"
+              id="candidateDate"
               type="date"
-              name="slotDate"
-              defaultValue={new Date().toISOString().split("T")[0]}
+              value={candidateDate}
+              min={localDateValue(new Date())}
+              onChange={(event) => setCandidateDate(event.target.value)}
             />
-            {state.errors?.slotDate && (
+            <p className="text-xs text-muted-foreground">
+              {t("timeZoneHint", { timeZone: organizerTimeZone })}
+            </p>
+          </div>
+
+          <div className="space-y-2">
+            <Label htmlFor="durationMinutes">{t("durationLabel")}</Label>
+            <Input
+              id="durationMinutes"
+              name="durationMinutes"
+              type="number"
+              min={15}
+              max={480}
+              step={15}
+              defaultValue={60}
+            />
+            {state.errors?.durationMinutes && (
               <p className="text-xs text-destructive font-medium">
-                {state.errors.slotDate[0]}
+                {state.errors.durationMinutes[0]}
+              </p>
+            )}
+          </div>
+
+          <div className="space-y-2">
+            <Label htmlFor="deadlineLocal">{t("deadlineLabel")}</Label>
+            <Input
+              id="deadlineLocal"
+              name="deadlineLocal"
+              type="datetime-local"
+            />
+            <p className="text-xs text-muted-foreground">
+              {t("deadlineHint", { timeZone: organizerTimeZone })}
+            </p>
+            {state.errors?.deadlineLocal && (
+              <p className="text-xs font-medium text-destructive">
+                {state.errors.deadlineLocal[0]}
               </p>
             )}
           </div>
@@ -106,7 +156,7 @@ export function CreatePollForm({ locale }: { locale: string }) {
               {quickTimes.map((time) => (
                 <button
                   type="button"
-                  aria-pressed={selectedTimes.includes(time)}
+                  aria-pressed={selectedCandidates.includes(`${candidateDate}T${time}`)}
                   onClick={() => toggleTime(time)}
                   key={time}
                   className="rounded-lg border border-border p-2.5 text-xs font-medium transition-colors hover:bg-muted aria-pressed:border-primary aria-pressed:bg-primary aria-pressed:text-primary-foreground"
@@ -124,20 +174,20 @@ export function CreatePollForm({ locale }: { locale: string }) {
                 {t("addTime")}
               </Button>
             </div>
-            {selectedTimes.length > 0 && (
+            {selectedCandidates.length > 0 && (
               <div className="flex flex-wrap gap-2" aria-label={t("selectedTimesLabel")}>
-                {selectedTimes.map((time) => (
-                  <span key={time} className="inline-flex items-center gap-2 rounded-full bg-muted px-3 py-1 text-sm">
-                    {time}
-                    <button type="button" onClick={() => toggleTime(time)} aria-label={t("removeTime", { time })} className="font-bold text-muted-foreground hover:text-foreground">×</button>
-                    <input type="hidden" name="startHours" value={time} />
+                {selectedCandidates.map((candidate) => (
+                  <span key={candidate} className="inline-flex items-center gap-2 rounded-full bg-muted px-3 py-1 text-sm">
+                    {candidate.replace("T", " · ")}
+                    <button type="button" onClick={() => setSelectedCandidates((current) => current.filter((value) => value !== candidate))} aria-label={t("removeTime", { time: candidate.replace("T", " ") })} className="font-bold text-muted-foreground hover:text-foreground">×</button>
+                    <input type="hidden" name="candidateLocalStarts" value={candidate} />
                   </span>
                 ))}
               </div>
             )}
-            {state.errors?.startHours && (
+            {state.errors?.candidateLocalStarts && (
               <p className="text-xs text-destructive font-medium">
-                {state.errors.startHours[0]}
+                {state.errors.candidateLocalStarts[0]}
               </p>
             )}
           </fieldset>

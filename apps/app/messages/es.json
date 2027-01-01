@@ -35,6 +35,25 @@
       "review": "Revisar",
       "configure": "Configurar"
     },
+    "recentPolls": {
+      "title": "Encuestas recientes",
+      "description": "Revisa las respuestas, elige una hora final o vuelve a abrir el enlace de una encuesta.",
+      "create": "Crear encuesta",
+      "emptyTitle": "Aún no hay encuestas",
+      "emptyDescription": "Crea una encuesta grupal para empezar a recopilar disponibilidad.",
+      "updated": "Actualizada el {date}",
+      "confirmedFor": "Confirmada para {time}",
+      "responses": "{responded}/{total} respondieron",
+      "candidates": "{count} horarios candidatos",
+      "manage": "Gestionar encuesta",
+      "status": {
+        "DRAFT": "Borrador",
+        "OPEN": "Abierta",
+        "FINALIZED": "Finalizada",
+        "EXPIRED": "Vencida",
+        "CANCELLED": "Cancelada"
+      }
+    },
     "actions": {
       "directScheduling": "Gestionar reservas directas",
       "createPoll": "Crear una encuesta grupal"
@@ -73,12 +92,16 @@
     "titlePlaceholder": "ej., Planificación de Sprint o Revisión de Diseño",
     "descLabel": "Descripción (Opcional)",
     "descPlaceholder": "Añadir contexto de la reunión...",
-    "dateLabel": "Fecha de la reunión *",
-    "slotsLabel": "Seleccione franjas horarias disponibles (1 hora) *",
-    "slotsHint": "Usa una hora rápida o añade una hora exacta. Selecciona al menos una.",
+    "dateLabel": "Fecha candidata *",
+    "timeZoneHint": "Las horas usan la zona horaria del organizador: {timeZone}",
+    "durationLabel": "Duración de la reunión (minutos) *",
+    "deadlineLabel": "Fecha límite de respuesta (opcional)",
+    "deadlineHint": "La votación se cierra a esta hora local en {timeZone}. Debe ser anterior a la primera opción.",
+    "slotsLabel": "Añadir horarios candidatos *",
+    "slotsHint": "Elige una fecha y luego una hora rápida o exacta. Cambia la fecha para añadir más días.",
     "customTimeLabel": "Hora específica",
     "addTime": "Añadir hora",
-    "selectedTimesLabel": "Horas seleccionadas",
+    "selectedTimesLabel": "Fechas y horas candidatas seleccionadas",
     "removeTime": "Eliminar {time}",
     "howItWorks": {
       "title": "Cómo funciona tu encuesta",
@@ -117,6 +140,10 @@
     "slotAvailability": "Tu Disponibilidad por Franja Horaria",
     "nameRequiredError": "Por favor, introduce tu nombre para enviar los votos.",
     "invalidSubmissionError": "Revisa tus datos y opciones de disponibilidad e inténtalo de nuevo.",
+    "pollNotOpenError": "Esta encuesta ya no acepta respuestas.",
+    "confirmedLabel": "Reunión confirmada",
+    "confirmedDescription": "El organizador confirmó esta hora. Zona horaria mostrada: {timeZone}.",
+    "deadline": "Las respuestas se cierran el {time} ({timeZone}).",
     "submitError": "Error al enviar los votos. Inténtalo de nuevo.",
     "successMessage": "Tu disponibilidad se guardó correctamente.",
     "submitting": "Enviando Votos...",
@@ -125,6 +152,39 @@
       "yes": "Sí",
       "ifNeeded": "Si es Necesario",
       "no": "No"
+    }
+  },
+  "PollFinalization": {
+    "title": "Finalizar esta encuesta",
+    "description": "Elige la hora ganadora. Esto crea la reunión confirmada y cierra la votación.",
+    "candidateLegend": "Elige la hora final de la reunión",
+    "finalize": "Confirmar hora de reunión",
+    "finalizing": "Confirmando reunión...",
+    "cancel": "Cancelar encuesta",
+    "cancelling": "Cancelando encuesta...",
+    "cancelConfirmation": "¿Cancelar esta encuesta? Los participantes ya no podrán responder.",
+    "cancelError": "No se pudo cancelar la encuesta. Inténtalo de nuevo.",
+    "forbiddenError": "Solo el organizador puede finalizar esta encuesta.",
+    "candidateError": "Esa opción no pertenece a esta encuesta.",
+    "closedError": "Esta encuesta ya está cerrada o finalizada.",
+    "genericError": "No se pudo confirmar la reunión. Inténtalo de nuevo."
+  },
+  "PollParticipants": {
+    "title": "Respuestas de participantes",
+    "description": "Revisa cada respuesta e indica si la asistencia es obligatoria u opcional antes de finalizar.",
+    "closedDescription": "Revisa las respuestas y los roles de asistencia registrados al cerrar esta encuesta.",
+    "empty": "Ningún participante ha respondido todavía.",
+    "roleLabel": "Asistencia",
+    "roleFor": "Requisito de asistencia para {name}",
+    "required": "Obligatoria",
+    "optional": "Opcional",
+    "forbiddenError": "Solo el organizador puede cambiar los roles de los participantes.",
+    "closedError": "Los roles no se pueden cambiar después de cerrar la encuesta.",
+    "genericError": "No se pudo actualizar el rol. Inténtalo de nuevo.",
+    "status": {
+      "YES": "Sí",
+      "IF_NEEDED": "Si es necesario",
+      "NO": "No"
     }
   }
 }

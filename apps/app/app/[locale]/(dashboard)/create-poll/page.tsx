@@ -3,6 +3,7 @@ import { redirect } from "next/navigation";
 import { CreatePollForm } from "@/components/create-poll-form";
 import { getTranslations } from "next-intl/server";
 import { localizedPath } from "@/lib/navigation";
+import { db } from "@repo/db";
 
 export default async function CreatePollPage({
   params,
@@ -11,7 +12,16 @@ export default async function CreatePollPage({
   const t = await getTranslations("CreatePoll");
   const session = await auth();
 
-  if (!session?.user) {
+  if (!session?.user?.id) {
+    redirect(localizedPath(locale, "/"));
+  }
+
+  const organizer = await db.user.findUnique({
+    where: { id: session.user.id },
+    select: { timeZone: true },
+  });
+
+  if (!organizer) {
     redirect(localizedPath(locale, "/"));
   }
 
@@ -23,7 +33,10 @@ export default async function CreatePollPage({
       </header>
 
       <div className="grid items-start gap-8 lg:grid-cols-[minmax(0,3fr)_minmax(18rem,2fr)]">
-        <CreatePollForm locale={locale} />
+        <CreatePollForm
+          locale={locale}
+          organizerTimeZone={organizer.timeZone}
+        />
 
         <aside className="rounded-2xl border bg-muted/30 p-6 lg:sticky lg:top-6">
           <h2 className="text-xl font-semibold">{t("howItWorks.title")}</h2>
