@@ -216,4 +216,57 @@ describe("finalizePoll", () => {
     });
     expect(mocks.meetingCreate).not.toHaveBeenCalled();
   });
+
+  it("returns POLL_NOT_FOUND when the poll does not exist", async () => {
+    mocks.pollFindUnique.mockResolvedValueOnce(null);
+
+    const result = await finalizePoll({
+      pollId: "missing",
+      candidateId: "candidate-1",
+      actorUserId: "host-1",
+    });
+
+    expect(result).toEqual({ success: false, error: "POLL_NOT_FOUND" });
+  });
+
+  it("returns WORKSPACE_REQUIRED when the poll has no workspace", async () => {
+    mocks.pollFindUnique.mockResolvedValueOnce({
+      ...openPoll,
+      workspaceId: null,
+    });
+
+    const result = await finalizePoll({
+      pollId: "poll-1",
+      candidateId: "candidate-1",
+      actorUserId: "host-1",
+    });
+
+    expect(result).toEqual({ success: false, error: "WORKSPACE_REQUIRED" });
+  });
+
+  it("returns POLL_NOT_OPEN when the poll is not open or lost a race without finalization", async () => {
+    mocks.pollFindUnique.mockResolvedValueOnce({
+      ...openPoll,
+      status: "CANCELLED",
+    });
+    expect(
+      await finalizePoll({
+        pollId: "poll-1",
+        candidateId: "candidate-1",
+        actorUserId: "host-1",
+      }),
+    ).toEqual({ success: false, error: "POLL_NOT_OPEN" });
+
+    mocks.finalizationFindUnique
+      .mockResolvedValueOnce(null)
+      .mockResolvedValueOnce(null);
+    mocks.pollUpdateMany.mockResolvedValueOnce({ count: 0 });
+    expect(
+      await finalizePoll({
+        pollId: "poll-1",
+        candidateId: "candidate-1",
+        actorUserId: "host-1",
+      }),
+    ).toEqual({ success: false, error: "POLL_NOT_OPEN" });
+  });
 });

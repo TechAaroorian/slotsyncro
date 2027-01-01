@@ -77,4 +77,26 @@ describe("cancelPoll", () => {
 
     expect(result).toEqual({ success: false, error: "POLL_NOT_OPEN" });
   });
+
+  it("returns POLL_NOT_FOUND when the poll does not exist", async () => {
+    mocks.findUnique.mockResolvedValueOnce(null);
+
+    const result = await cancelPoll({
+      pollId: "missing",
+      actorUserId: "host-1",
+    });
+
+    expect(result).toEqual({ success: false, error: "POLL_NOT_FOUND" });
+  });
+
+  it("returns POLL_NOT_OPEN when a concurrent update claims the poll first", async () => {
+    mocks.updateMany.mockResolvedValueOnce({ count: 0 });
+
+    const result = await cancelPoll({
+      pollId: "poll-1",
+      actorUserId: "host-1",
+    });
+
+    expect(result).toEqual({ success: false, error: "POLL_NOT_OPEN" });
+  });
 });

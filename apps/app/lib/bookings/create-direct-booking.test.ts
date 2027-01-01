@@ -254,4 +254,77 @@ describe("createDirectBooking", () => {
       expect(result.booking.bookingId).toBe("bk_winner");
     }
   });
+
+  it("returns EVENT_UNAVAILABLE when the host does not exist", async () => {
+    vi.mocked(db.user.findUnique).mockResolvedValue(null);
+
+    const result = await createDirectBooking(baseInput);
+
+    expect(result).toEqual({ success: false, error: "EVENT_UNAVAILABLE" });
+    expect(db.$transaction).not.toHaveBeenCalled();
+  });
+
+  it("returns existing booking found inside the transaction after acquiring the host lock", async () => {
+    mockTx.booking.findUnique.mockResolvedValue({
+      id: "bk_in_tx",
+      meetingId: "mtg_in_tx",
+      icsUid: null,
+      startTime: futureStart,
+      endTime: new Date("2026-12-27T14:30:00.000Z"),
+      eventType: { title: "Discovery Call" },
+      host: { name: null, username: null, email: null },
+    });
+
+    const result = await createDirectBooking(baseInput);
+
+    expect(result.success).toBe(true);
+    if (result.success) {
+      expect(result.alreadyBooked).toBe(true);
+      expect(result.booking.bookingId).toBe("bk_in_tx");
+      expect(result.booking.icsUid).toBe("bk_in_tx@slotsyncro.com");
+      expect(result.booking.hostName).toBe("Host");
+    }
+    expect(mockTx.meeting.create).not.toHaveBeenCalled();
+  });
+
+  it("rethrows non-unique database errors and unrecoverable P2002 errors", async () => {
+    vi.mocked(db.$transaction).mockRejectedValueOnce(new Error("Connection lost"));
+    await expect(createDirectBooking(baseInput)).rejects.toThrow("Connection lost");
+
+    vi.mocked(db.$transaction).mockRejectedValueOnce("non-object error");
+    await expect(createDirectBooking(baseInput)).rejects.toBe("non-object error");
+
+    vi.mocked(db.$transaction).mockRejectedValueOnce({ code: "P2002" });
+    vi.mocked(db.booking.findUnique).mockResolvedValue(null);
+    await expect(createDirectBooking(baseInput)).rejects.toEqual({
+      code: "P2002",
+    });
+  });
+
+  it("creates a booking without idempotencyKey using fallback host display fields", async () => {
+    vi.mocked(db.user.findUnique).mockResolvedValue({
+      name: null,
+      username: null,
+      email: null,
+      timeZone: "",
+    } as never);
+
+    const result = await createDirectBooking({
+      ...baseInput,
+      idempotencyKey: "   ",
+      guestNotes: undefined,
+    });
+
+    expect(result.success).toBe(true);
+    if (result.success) {
+      expect(result.booking.hostName).toBe("Host");
+    }
+    expect(mockTx.booking.create).toHaveBeenCalledWith({
+      data: expect.objectContaining({
+        idempotencyKey: null,
+        guestNotes: null,
+      }),
+      select: { id: true },
+    });
+  });
 });
