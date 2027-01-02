@@ -40,7 +40,7 @@ export default async function Home() {
             </Link>
           </div>
         ) : (
-          <SignIn />
+          <SignIn layout="stack" />
         )}
       </div>
     </main>
