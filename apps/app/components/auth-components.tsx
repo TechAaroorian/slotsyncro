@@ -1,11 +1,18 @@
 // components/auth-components.tsx
 import { signIn, signOut } from "@/auth";
 
-export function SignIn() {
+export function SignIn({ layout = "row" }: { layout?: "row" | "stack" } = {}) {
+  const isStacked = layout === "stack";
+  const containerClass = isStacked
+    ? "flex w-full flex-col gap-3"
+    : "flex w-full flex-col gap-2 sm:w-auto sm:flex-row";
+  const formClass = isStacked ? "w-full" : "w-full sm:w-auto";
+  const buttonWidthClass = isStacked ? "w-full" : "w-full sm:min-w-52";
+
   return (
-    <div className="flex w-full flex-col gap-2 sm:w-auto sm:flex-row">
+    <div className={containerClass}>
       <form
-        className="w-full sm:w-auto"
+        className={formClass}
         action={async () => {
           "use server";
           await signIn("google");
@@ -13,7 +20,7 @@ export function SignIn() {
       >
         <button
           type="submit"
-          className="flex h-11 w-full items-center justify-center gap-2 whitespace-nowrap rounded-lg border border-gray-300 bg-white px-4 text-sm font-medium text-gray-800 shadow-sm transition-all hover:bg-gray-50 active:scale-95 sm:min-w-52 dark:border-gray-600 dark:bg-gray-900 dark:text-white dark:hover:bg-gray-800"
+          className={`flex h-11 ${buttonWidthClass} items-center justify-center gap-2 whitespace-nowrap rounded-lg border border-gray-300 bg-white px-4 text-sm font-medium text-gray-800 shadow-sm transition-all hover:bg-gray-50 active:scale-95 dark:border-gray-600 dark:bg-gray-900 dark:text-white dark:hover:bg-gray-800`}
         >
           <svg
             aria-hidden="true"
@@ -43,7 +50,7 @@ export function SignIn() {
       </form>
 
       <form
-        className="w-full sm:w-auto"
+        className={formClass}
         action={async () => {
           "use server";
           await signIn("github");
@@ -51,7 +58,7 @@ export function SignIn() {
       >
         <button
           type="submit"
-          className="flex h-11 w-full items-center justify-center gap-2 whitespace-nowrap rounded-lg bg-gray-900 px-4 text-sm font-medium text-white shadow-md transition-all hover:bg-gray-800 active:scale-95 sm:min-w-52 dark:bg-white dark:text-gray-900 dark:hover:bg-gray-100"
+          className={`flex h-11 ${buttonWidthClass} items-center justify-center gap-2 whitespace-nowrap rounded-lg bg-gray-900 px-4 text-sm font-medium text-white shadow-md transition-all hover:bg-gray-800 active:scale-95 dark:bg-white dark:text-gray-900 dark:hover:bg-gray-100`}
         >
           <svg
             aria-hidden="true"
